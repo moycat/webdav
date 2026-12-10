@@ -205,6 +205,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		lZap.Debug("user authorized", zap.String("username", username))
 	}
 
+	if err := normalizeRequestPaths(r); err != nil {
+		lZap.Info("invalid request path or destination", zap.Error(err))
+		http.Error(w, "Invalid request path or destination", http.StatusBadRequest)
+		return
+	}
+
 	// Convert the HTTP request into an internal request type
 	req, err := newRequest(r, h.user.handler.Prefix)
 	if err != nil {

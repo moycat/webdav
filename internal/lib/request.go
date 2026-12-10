@@ -10,6 +10,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // cleanPath resolves dot segments so that the permission checks see the same
@@ -96,7 +98,7 @@ func newRequest(r *http.Request, prefix string) (*request, error) {
 			return nil, err
 		}
 
-		ctx.destination = cleanPath(destination)
+		ctx.destination = cleanPath(norm.NFC.String(destination))
 		if !localPath(ctx.destination) {
 			return nil, errors.New("invalid destination")
 		}
@@ -107,7 +109,7 @@ func newRequest(r *http.Request, prefix string) (*request, error) {
 		return nil, err
 	}
 
-	ctx.path = cleanPath(path)
+	ctx.path = cleanPath(norm.NFC.String(path))
 	if !localPath(ctx.path) {
 		return nil, errors.New("invalid path")
 	}
@@ -125,4 +127,22 @@ func stripPrefix(p, prefix string) (string, error) {
 		return stripped, nil
 	}
 	return "", errors.New("invalid url prefix")
+}
+
+func normalizeRequestPaths(r *http.Request) error {
+	r.URL.Path = norm.NFC.String(r.URL.Path)
+	r.URL.RawPath = ""
+
+	if destination := r.Header.Get("Destination"); destination != "" {
+		u, err := url.Parse(destination)
+		if err != nil {
+			return errors.New("invalid destination header")
+		}
+
+		u.Path = norm.NFC.String(u.Path)
+		u.RawPath = ""
+		r.Header.Set("Destination", u.String())
+	}
+
+	return nil
 }

@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"github.com/studio-b12/gowebdav"
+	"golang.org/x/text/unicode/norm"
 )
 
 func makeTestDirectory(t *testing.T, m map[string][]byte) string {
@@ -84,6 +86,26 @@ func TestServerDefaults(t *testing.T) {
 	require.ErrorContains(t, client.Rename("/foo.txt", "/file2.txt", false), "403")
 	require.ErrorContains(t, client.Copy("/foo.txt", "/file2.txt", false), "403")
 	require.ErrorContains(t, client.Write("/foo.txt", []byte("hello world 2"), 0666), "403")
+}
+
+func TestServerNormalizesDecomposedUnicodePaths(t *testing.T) {
+	t.Parallel()
+
+	dir := makeTestDirectory(t, map[string][]byte{
+		"ヨスガノソラ/file.txt": []byte("ok"),
+	})
+	srv := makeTestServer(t, "directory: "+dir)
+	defer srv.Close()
+
+	reqPath := "/" + url.PathEscape(norm.NFD.String("ヨスガノソラ")) + "/file.txt"
+	resp, err := http.Get(srv.URL + reqPath)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	data, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	require.Equal(t, []byte("ok"), data)
 }
 
 func TestServerCORSConditionalPut(t *testing.T) {

@@ -1,10 +1,13 @@
 package lib
 
 import (
+	"net/http/httptest"
+	"net/url"
 	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"golang.org/x/text/unicode/norm"
 )
 
 func TestWindowsAlias(t *testing.T) {
@@ -76,4 +79,23 @@ func TestStripPrefixWholeSegments(t *testing.T) {
 		_, err := stripPrefix(path, "/dav")
 		require.Error(t, err, path)
 	}
+}
+
+func TestNewRequestNormalizesDecomposedUnicodePathAndDestination(t *testing.T) {
+	t.Parallel()
+
+	nfdName := norm.NFD.String("ヨスガノソラ")
+	req := httptest.NewRequest(
+		"MOVE",
+		"http://example.com/_webdav/"+url.PathEscape(nfdName)+"/file.txt",
+		nil,
+	)
+	req.Header.Set("Destination", "http://example.com/_webdav/"+url.PathEscape(nfdName)+"/moved.txt")
+
+	got, err := newRequest(req, "/_webdav")
+	require.NoError(t, err)
+	require.Equal(t, "/ヨスガノソラ/file.txt", got.path)
+	require.Equal(t, "/ヨスガノソラ/moved.txt", got.destination)
+	require.True(t, norm.NFC.IsNormalString(got.path))
+	require.True(t, norm.NFC.IsNormalString(got.destination))
 }
